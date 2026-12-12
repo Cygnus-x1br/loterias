@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\NumberIndication;
+use App\Services\BaseNumbersSuggestionService;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -25,6 +26,7 @@ class NumberIndicationFactory extends Factory
         return [
             'target_contest_number' => $based + 1,
             'based_on_contest_number' => $based,
+            'criterion' => BaseNumbersSuggestionService::CRITERION,
             'scores' => $scores,
             'most_indicated' => array_slice($ranked, 0, 10),
             'least_indicated' => array_slice($ranked, -5),

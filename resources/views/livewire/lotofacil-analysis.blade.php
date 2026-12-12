@@ -350,7 +350,7 @@
                 <div>
                     <h2 class="text-lg font-bold text-slate-900">Acompanhamento: dezenas mais e menos indicadas</h2>
                     <p class="mt-1 text-sm text-slate-500">
-                        Antes de cada sorteio o sistema registra as {{ \App\Services\BaseNumbersSuggestionService::MOST_INDICATED }} dezenas de maior e as {{ \App\Services\BaseNumbersSuggestionService::LEAST_INDICATED }} de menor pontuação heurística (frequência, atraso e ciclo) e confere depois do resultado.
+                        Antes de cada sorteio o sistema registra as {{ \App\Services\BaseNumbersSuggestionService::MOST_INDICATED }} dezenas de maior e as {{ \App\Services\BaseNumbersSuggestionService::LEAST_INDICATED }} de menor pontuação heurística (frequência nos últimos {{ \App\Services\BaseNumbersSuggestionService::FREQUENCY_WINDOW }} concursos, atraso e ciclo) e confere depois do resultado. A contagem abaixo considera somente este critério.
                         Qualquer dezena sai, em média, em 60% dos concursos.
                     </p>
                 </div>

@@ -155,6 +155,31 @@ class BaseNumbersSuggestionServiceTest extends TestCase
         $this->assertSame(3, $this->service()->suggest(21, 12, 3)['report']['seed']);
     }
 
+    public function test_alternative_options_change_more_and_may_include_least_indicated(): void
+    {
+        $default = $this->service()->suggest(18, 9);
+        $changes = 0;
+        $included = 0;
+
+        foreach (range(1, 20) as $seed) {
+            $option = $this->service()->suggest(18, 9, $seed);
+
+            $this->assertCount(18, $option['numbers']);
+            $this->assertSame(9, $option['report']['repetitions']);
+            $this->assertStringContainsString('Opção alternativa', $option['report']['criteria']['repeated']);
+
+            if ($option['report']['least_included'] !== $default['report']['least_included']) {
+                $this->assertStringContainsString('não as excluem', $option['report']['criteria']['cross']);
+                $included++;
+            }
+
+            $changes += count(array_diff($option['numbers'], $default['numbers']));
+        }
+
+        $this->assertGreaterThan(0, $included);
+        $this->assertGreaterThanOrEqual(3, $changes / 20);
+    }
+
     public function test_second_closing_prioritizes_numbers_left_out_of_the_first(): void
     {
         $first = $this->service()->suggest(21, 12)['numbers'];

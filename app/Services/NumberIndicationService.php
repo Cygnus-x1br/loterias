@@ -66,6 +66,7 @@ class NumberIndicationService
             ['target_contest_number' => $target],
             [
                 'based_on_contest_number' => $latestContest,
+                'criterion' => BaseNumbersSuggestionService::CRITERION,
                 'scores' => $groups['scores'],
                 'most_indicated' => $groups['most_indicated'],
                 'least_indicated' => $groups['least_indicated'],
@@ -122,7 +123,8 @@ class NumberIndicationService
     }
 
     /**
-     * Resultado acumulado do acompanhamento.
+     * Resultado acumulado do acompanhamento do critério atual.
+     * Indicações feitas por critérios anteriores ficam guardadas, mas não entram na conta.
      *
      * @return array{
      *     evaluated_contests: int,
@@ -138,7 +140,7 @@ class NumberIndicationService
      */
     public function summary(): array
     {
-        $evaluated = NumberIndication::whereNotNull('evaluated_at')->get();
+        $evaluated = NumberIndication::currentCriterion()->whereNotNull('evaluated_at')->get();
         $count = $evaluated->count();
 
         $leastHits = (int) $evaluated->sum('least_hits');
@@ -150,7 +152,7 @@ class NumberIndicationService
         $most = $this->rate($mostHits, $count * $mostSize);
         $others = $this->rate(15 * $count - $leastHits, $count * (25 - $leastSize));
 
-        $next = NumberIndication::whereNull('evaluated_at')->orderByDesc('target_contest_number')->first();
+        $next = NumberIndication::currentCriterion()->whereNull('evaluated_at')->orderByDesc('target_contest_number')->first();
 
         return [
             'evaluated_contests' => $count,

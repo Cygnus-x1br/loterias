@@ -24,6 +24,17 @@ class BaseNumbersSuggestionService
     protected const PARITY_BONUS = 15;
 
     /**
+     * Concursos mais recentes considerados na frequência da pontuação heurística.
+     */
+    public const FREQUENCY_WINDOW = 25;
+
+    /**
+     * Identifica o critério de pontuação no acompanhamento das indicações.
+     * Mude o valor sempre que a fórmula mudar, para não misturar resultados.
+     */
+    public const CRITERION = 'last_25_delay';
+
+    /**
      * Quantidade de dezenas de maior pontuação heurística ("mais indicadas").
      */
     public const MOST_INDICATED = 10;
@@ -45,9 +56,10 @@ class BaseNumbersSuggestionService
     protected const PREVIOUS_EXCLUSION_BONUS = 2000;
 
     /**
-     * Variação máxima (em pontos) aplicada a cada dezena quando uma semente é informada.
+     * Faixa (em pontos) do sorteio de cada dezena nas opções alternativas (com semente).
+     * É maior que os bônus de paridade e moldura, que continuam apenas influenciando a escolha.
      */
-    protected const SEED_VARIATION = 10;
+    protected const SEED_VARIATION = 40;
 
     protected const FRAME_BONUS = 12;
 
@@ -109,11 +121,12 @@ class BaseNumbersSuggestionService
     /**
      * Sugere um grupo-base combinando dezenas repetidas do último concurso com dezenas novas.
      *
-     * Critérios heurísticos (não aumentam a probabilidade de acerto): frequência histórica,
+     * Critérios heurísticos (não aumentam a probabilidade de acerto): frequência recente,
      * atraso atual, dezenas faltantes do ciclo e equilíbrio de paridade e moldura/centro.
      *
      * O resultado é determinístico: os mesmos dados, parâmetros e semente geram sempre o mesmo grupo.
-     * Sem semente não há variação; com semente, cada dezena recebe uma variação reproduzível.
+     * Sem semente, vale a pontuação heurística. Com semente (opção alternativa), as dezenas são
+     * sorteadas de forma reproduzível, sem a pontuação e sem excluir as menos indicadas.
      *
      * Com $previousBases (grupos de outros fechamentos para o mesmo concurso), as dezenas que
      * ficaram fora deles têm prioridade e o grupo sugerido nunca repete um deles.
@@ -175,7 +188,7 @@ class BaseNumbersSuggestionService
             );
         }
 
-        $frequencies = $this->statisticsService->getNumberFrequencies()->toArray();
+        $frequencies = $this->statisticsService->getNumberFrequencies(self::FREQUENCY_WINDOW)->toArray();
         $cycleAnalysis = $this->statisticsService->getDecadesCycleAnalysis();
         $delayAnalysis = collect($this->statisticsService->getCurrentDelayAnalysis())->keyBy('number');
 
@@ -244,16 +257,13 @@ class BaseNumbersSuggestionService
                 'distinct_from_previous' => $distinct,
                 'criteria' => [
                     'previous' => $this->previousCriteria(count($previousBases), $prioritized, $distinct),
-                    'cross' => $leastIncluded === []
-                        ? sprintf('As %d dezenas menos indicadas ficaram fora do grupo.', count($leastIndicated))
-                        : sprintf(
-                            '%d das %d dezenas menos indicadas ficaram fora do grupo; %d precisaram entrar para completar o tamanho e as repetições pedidas.',
-                            count($leastAvoided),
-                            count($leastIndicated),
-                            count($leastIncluded)
-                        ),
-                    'repeated' => 'Foram selecionadas '.count($selectedRepeated).' dezenas do concurso anterior priorizando a maior frequência geral histórica (empates pela menor dezena).',
-                    'new' => 'Foram selecionadas '.count($selectedNew).' dezenas baseando-se na frequência geral, no maior atraso atual e na projeção de fechamento do ciclo (peso maior para as '.count($missingNumbers).' dezenas faltantes), equilibradas a cada escolha com a proporção de pares/ímpares e moldura/centro do grupo.',
+                    'cross' => $this->crossCriteria($leastIndicated, $leastIncluded, $seed),
+                    'repeated' => $seed === null
+                        ? 'Foram selecionadas '.count($selectedRepeated).' dezenas do concurso anterior priorizando a maior frequência nos últimos '.self::FREQUENCY_WINDOW.' concursos (empates pela menor dezena).'
+                        : 'Opção alternativa: '.count($selectedRepeated).' dezenas do concurso anterior foram escolhidas ao acaso, sem usar a pontuação.',
+                    'new' => $seed === null
+                        ? 'Foram selecionadas '.count($selectedNew).' dezenas baseando-se na frequência nos últimos '.self::FREQUENCY_WINDOW.' concursos, no maior atraso atual e na projeção de fechamento do ciclo (peso maior para as '.count($missingNumbers).' dezenas faltantes), equilibradas a cada escolha com a proporção de pares/ímpares e moldura/centro do grupo.'
+                        : 'Opção alternativa: '.count($selectedNew).' dezenas fora do concurso anterior foram escolhidas ao acaso, mantendo a influência do equilíbrio de pares/ímpares e moldura/centro.',
                 ],
             ],
         ];
@@ -262,7 +272,7 @@ class BaseNumbersSuggestionService
     /**
      * Escolhe as repetidas do último concurso pela pontuação de seleção (maior primeiro,
      * empate pela menor dezena). Entre as dezenas do último concurso o atraso é zero, então a
-     * ordem segue a frequência histórica; menos indicadas ficam por último e dezenas que ficaram
+     * ordem segue a frequência recente; menos indicadas ficam por último e dezenas que ficaram
      * fora de fechamentos anteriores do mesmo concurso vêm primeiro.
      *
      * @param  array<int, int>  $lastDrawn
@@ -294,7 +304,8 @@ class BaseNumbersSuggestionService
     }
 
     /**
-     * Pontuação heurística das 25 dezenas: frequência histórica ×0,1 + atraso ×2 + bônus do ciclo.
+     * Pontuação heurística das 25 dezenas: frequência nos últimos 25 concursos ×0,1 + atraso ×2
+     * + bônus do ciclo. Nessa janela o atraso pesa mais que a frequência.
      *
      * É o mesmo critério da sugestão do grupo-base, sem o ruído aleatório, então o resultado é
      * reproduzível. Ele não altera a probabilidade: cada dezena tem 60% de chance em todo concurso.
@@ -306,7 +317,7 @@ class BaseNumbersSuggestionService
      */
     public function heuristicScores(?array $frequencies = null, ?array $delays = null, ?array $cycleAnalysis = null): array
     {
-        $frequencies ??= $this->statisticsService->getNumberFrequencies()->toArray();
+        $frequencies ??= $this->statisticsService->getNumberFrequencies(self::FREQUENCY_WINDOW)->toArray();
         $delays ??= collect($this->statisticsService->getCurrentDelayAnalysis())->keyBy('number')->all();
         $cycleAnalysis ??= $this->statisticsService->getDecadesCycleAnalysis();
 
@@ -356,9 +367,30 @@ class BaseNumbersSuggestionService
     }
 
     /**
-     * Pontuação usada para escolher as dezenas do grupo:
-     * heurística + variação da semente (se houver) + prioridade para o que ficou fora de
-     * fechamentos anteriores − penalidade das menos indicadas.
+     * @param  array<int, int>  $leastIndicated
+     * @param  array<int, int>  $leastIncluded
+     */
+    protected function crossCriteria(array $leastIndicated, array $leastIncluded, ?int $seed): string
+    {
+        if ($leastIncluded === []) {
+            return sprintf('As %d dezenas menos indicadas ficaram fora do grupo.', count($leastIndicated));
+        }
+
+        return sprintf(
+            '%d das %d dezenas menos indicadas ficaram fora do grupo; %d %s.',
+            count($leastIndicated) - count($leastIncluded),
+            count($leastIndicated),
+            count($leastIncluded),
+            $seed === null
+                ? 'precisaram entrar para completar o tamanho e as repetições pedidas'
+                : 'entraram porque as opções alternativas não as excluem'
+        );
+    }
+
+    /**
+     * Pontuação usada para escolher as dezenas do grupo. Sem semente: heurística − penalidade das
+     * menos indicadas. Com semente: sorteio reproduzível. Nos dois casos, o que ficou fora de
+     * fechamentos anteriores tem prioridade.
      *
      * @param  array<int, float>  $scores
      * @param  array<int, int>  $leastIndicated
@@ -373,10 +405,11 @@ class BaseNumbersSuggestionService
         foreach (range(1, 25) as $number) {
             $timesExcluded = count(array_filter($previousBases, fn (array $base): bool => ! in_array($number, $base, true)));
 
-            $selectionScores[$number] = ($scores[$number] ?? 0)
-                + ($randomizer?->getFloat(0, self::SEED_VARIATION) ?? 0)
-                + $timesExcluded * self::PREVIOUS_EXCLUSION_BONUS
-                - (in_array($number, $leastIndicated, true) ? self::LEAST_INDICATED_PENALTY : 0);
+            $preference = $randomizer
+                ? $randomizer->getFloat(0, self::SEED_VARIATION)
+                : ($scores[$number] ?? 0) - (in_array($number, $leastIndicated, true) ? self::LEAST_INDICATED_PENALTY : 0);
+
+            $selectionScores[$number] = $preference + $timesExcluded * self::PREVIOUS_EXCLUSION_BONUS;
         }
 
         return $selectionScores;

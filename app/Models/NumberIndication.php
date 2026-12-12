@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Services\BaseNumbersSuggestionService;
 use Database\Factories\NumberIndicationFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -19,6 +21,7 @@ class NumberIndication extends Model
     protected $fillable = [
         'target_contest_number',
         'based_on_contest_number',
+        'criterion',
         'scores',
         'most_indicated',
         'least_indicated',
@@ -26,6 +29,14 @@ class NumberIndication extends Model
         'least_hits',
         'evaluated_at',
     ];
+
+    /**
+     * Apenas as indicações registradas com o critério de pontuação em uso.
+     */
+    public function scopeCurrentCriterion(Builder $query): Builder
+    {
+        return $query->where('criterion', BaseNumbersSuggestionService::CRITERION);
+    }
 
     protected function casts(): array
     {

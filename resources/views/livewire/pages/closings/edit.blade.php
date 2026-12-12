@@ -928,7 +928,7 @@ new #[Layout('layouts.app', ['title' => 'Editar fechamento'])] class extends Com
                                 Parâmetros do Grupo Estatístico
                             </h3>
                             <p class="text-xs text-slate-500">
-                                Filtra repetições do último concurso, paridade, moldura/centro e sequências.
+                                Considera as repetições do último concurso, a frequência recente, o atraso, o ciclo, a paridade e a moldura/centro.
                             </p>
                         </div>
 
@@ -971,7 +971,7 @@ new #[Layout('layouts.app', ['title' => 'Editar fechamento'])] class extends Com
                                 Aplicar Sugestão
                             </button>
                             <p class="text-[11px] leading-4 text-slate-500">
-                                A sugestão é sempre a mesma para os mesmos dados. Depois de aplicar, use "Outra opção" no relatório para variar.
+                                A sugestão é sempre a mesma para os mesmos dados. Depois de aplicar, "Outra opção" no relatório monta outro grupo ao acaso, que pode incluir as menos indicadas.
                             </p>
                         </div>
                     </div>

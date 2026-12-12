@@ -153,6 +153,49 @@ class NumberIndicationServiceTest extends TestCase
         $this->assertStringContainsString('abaixo dos 60% esperados', $summary['verdict']);
     }
 
+    public function test_scores_count_only_the_frequency_of_the_last_25_contests(): void
+    {
+        // 01 a 15 saem nos 40 primeiros concursos; 11 a 25 nos 25 últimos
+        foreach (range(1, 65) as $contest) {
+            $this->createContest($contest, $contest <= 40 ? range(1, 15) : range(11, 25));
+        }
+
+        $scores = app(BaseNumbersSuggestionService::class)->heuristicScores(
+            delays: array_fill(1, 25, ['delay' => 0]),
+            cycleAnalysis: ['missing_numbers' => [], 'average_cycle_length' => 4.7, 'contests_in_current_cycle' => 1],
+        );
+
+        $this->assertSame(0.0, $scores[1]);
+        $this->assertSame(2.5, $scores[11]);
+        $this->assertSame(2.5, $scores[25]);
+    }
+
+    public function test_summary_ignores_indications_from_previous_criteria(): void
+    {
+        NumberIndication::factory()->count(3)->evaluated(mostHits: 10, leastHits: 5)->create(['criterion' => 'all_history']);
+        NumberIndication::factory()->count(2)->evaluated(mostHits: 6, leastHits: 3)->create();
+        NumberIndication::factory()->create(['criterion' => 'all_history', 'target_contest_number' => 9000]);
+
+        $summary = app(NumberIndicationService::class)->summary();
+
+        $this->assertSame(2, $summary['evaluated_contests']);
+        $this->assertEqualsWithDelta(0.6, $summary['least']['rate'], 1e-9);
+        $this->assertNull($summary['next']);
+    }
+
+    public function test_sync_replaces_a_pending_indication_from_a_previous_criterion(): void
+    {
+        $this->seedContests(5);
+        NumberIndication::where('target_contest_number', 6)->update(['criterion' => 'all_history']);
+
+        app(NumberIndicationService::class)->sync();
+
+        $this->assertSame(
+            BaseNumbersSuggestionService::CRITERION,
+            NumberIndication::where('target_contest_number', 6)->first()->criterion
+        );
+    }
+
     public function test_sync_command_registers_next_indication(): void
     {
         $this->seedContests(3);
