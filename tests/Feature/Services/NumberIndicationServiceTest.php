@@ -230,6 +230,50 @@ class NumberIndicationServiceTest extends TestCase
         $this->assertStringContainsString('precisaram entrar', $full['criteria']['cross']);
     }
 
+    public function test_indication_for_returns_the_recorded_indication(): void
+    {
+        $this->seedContests(10);
+
+        $recorded = NumberIndication::where('target_contest_number', 8)->first();
+        $indication = app(NumberIndicationService::class)->indicationFor(8);
+
+        $this->assertTrue($indication['recorded']);
+        $this->assertSame(7, $indication['based_on_contest_number']);
+        $this->assertSame($recorded->most_indicated, $indication['most_indicated']);
+        $this->assertSame($recorded->least_indicated, $indication['least_indicated']);
+    }
+
+    public function test_indication_for_recalculates_with_only_previous_contests_without_saving(): void
+    {
+        $this->seedContests(30);
+        NumberIndication::query()->delete();
+        Cache::flush();
+
+        $suggestion = app(BaseNumbersSuggestionService::class);
+        $indication = app(NumberIndicationService::class)->indicationFor(20);
+
+        $this->assertFalse($indication['recorded']);
+        $this->assertSame(19, $indication['based_on_contest_number']);
+        $this->assertSame(BaseNumbersSuggestionService::CRITERION, $indication['criterion']);
+        $this->assertSame(0, NumberIndication::count());
+
+        // Mesmo resultado de quando o concurso 19 era o último cadastrado
+        HistoricalResult::where('contest_number', '>=', 20)->get()->each->delete();
+        NumberIndication::query()->delete();
+        Cache::flush();
+
+        $expected = $suggestion->indicationGroups($suggestion->heuristicScores());
+        $this->assertSame($expected['most_indicated'], $indication['most_indicated']);
+        $this->assertSame($expected['least_indicated'], $indication['least_indicated']);
+    }
+
+    public function test_indication_for_is_null_without_previous_contests(): void
+    {
+        $this->seedContests(3);
+
+        $this->assertNull(app(NumberIndicationService::class)->indicationFor(1));
+    }
+
     public function test_analysis_page_shows_the_tracking_panel(): void
     {
         $this->seedContests(5);

@@ -75,6 +75,57 @@ class NumberIndicationService
     }
 
     /**
+     * Dezenas mais e menos indicadas para um concurso.
+     *
+     * Usa a indicação registrada antes do sorteio, quando existe. Senão, recalcula pelo critério
+     * atual com os concursos anteriores a ele; essa versão recalculada não é gravada, para não
+     * misturar o acompanhamento fora da amostra com indicações feitas depois do sorteio.
+     *
+     * @return array{
+     *     target_contest_number: int,
+     *     based_on_contest_number: int,
+     *     criterion: string,
+     *     recorded: bool,
+     *     most_indicated: array<int, int>,
+     *     least_indicated: array<int, int>
+     * }|null
+     */
+    public function indicationFor(int $contestNumber): ?array
+    {
+        $indication = NumberIndication::where('target_contest_number', $contestNumber)->first();
+
+        if ($indication !== null) {
+            return [
+                'target_contest_number' => $indication->target_contest_number,
+                'based_on_contest_number' => $indication->based_on_contest_number,
+                'criterion' => $indication->criterion,
+                'recorded' => true,
+                'most_indicated' => array_map('intval', $indication->most_indicated),
+                'least_indicated' => array_map('intval', $indication->least_indicated),
+            ];
+        }
+
+        $previousContest = HistoricalResult::where('contest_number', '<', $contestNumber)->max('contest_number');
+
+        if ($previousContest === null) {
+            return null;
+        }
+
+        $groups = $this->suggestionService->indicationGroups(
+            $this->suggestionService->heuristicScoresBeforeContest($contestNumber)
+        );
+
+        return [
+            'target_contest_number' => $contestNumber,
+            'based_on_contest_number' => (int) $previousContest,
+            'criterion' => BaseNumbersSuggestionService::CRITERION,
+            'recorded' => false,
+            'most_indicated' => $groups['most_indicated'],
+            'least_indicated' => $groups['least_indicated'],
+        ];
+    }
+
+    /**
      * Confere a indicação registrada para o concurso deste resultado, se houver.
      */
     public function evaluate(HistoricalResult $result): ?NumberIndication

@@ -4,6 +4,8 @@ use App\Models\Bet;
 use App\Models\Closing;
 use App\Models\HistoricalResult;
 use App\Services\Betting\ClosingTransparencyReportService;
+use App\Services\LotofacilStatisticsService;
+use App\Services\NumberIndicationService;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Volt\Component;
@@ -40,6 +42,18 @@ new #[Layout('layouts.app', ['title' => 'Grupos-base apostados'])] class extends
     }
 
     /**
+     * Descreve o critério de pontuação usado nas indicações.
+     */
+    public function criterionLabel(string $criterion): string
+    {
+        return match ($criterion) {
+            'last_25_delay' => 'frequência nos últimos 25 concursos, atraso e ciclo',
+            'all_history' => 'frequência em todo o histórico, atraso e ciclo',
+            default => $criterion,
+        };
+    }
+
+    /**
      * Monta o resumo de um grupo-base apostado frente ao resultado do concurso.
      *
      * @param  array<int, array<int, int>>  $betsNumbers
@@ -53,10 +67,16 @@ new #[Layout('layouts.app', ['title' => 'Grupos-base apostados'])] class extends
      *     bets_count: int,
      *     best_hits: int|null,
      *     tiers: array<int, int>,
-     *     parameters: array<int, array{label: string, value: string}>
+     *     parameters: array<int, array{label: string, value: string}>,
+     *     indication: array{based_on_contest_number: int, criterion: string, recorded: bool, most_indicated: array<int, int>, least_indicated: array<int, int>, most_drawn: int|null, least_drawn: int|null, most_in_base: int, least_in_base: int}|null,
+     *     temperatures: array<int, string>,
+     *     temperature_groups: array<string, array<int, int>>
      * }
+     *
+     * @param  array{based_on_contest_number: int, criterion: string, recorded: bool, most_indicated: array<int, int>, least_indicated: array<int, int>}|null  $indication
+     * @param  array<int, string>  $temperatures  'hot', 'neutral' ou 'cold' por dezena, até o concurso anterior.
      */
-    public function summarize(Closing $closing, ?HistoricalResult $result, array $betsNumbers): array
+    public function summarize(Closing $closing, ?HistoricalResult $result, array $betsNumbers, ?array $indication = null, array $temperatures = []): array
     {
         $baseNumbers = array_map('intval', $closing->base_numbers ?? []);
         sort($baseNumbers);
@@ -108,6 +128,23 @@ new #[Layout('layouts.app', ['title' => 'Grupos-base apostados'])] class extends
             'best_hits' => $bestHits,
             'tiers' => $tiers,
             'parameters' => $parameters,
+            'indication' => $indication ? [
+                'based_on_contest_number' => $indication['based_on_contest_number'],
+                'criterion' => $indication['criterion'],
+                'recorded' => $indication['recorded'],
+                'most_indicated' => $indication['most_indicated'],
+                'least_indicated' => $indication['least_indicated'],
+                'most_drawn' => $result ? count(array_intersect($indication['most_indicated'], $drawnNumbers)) : null,
+                'least_drawn' => $result ? count(array_intersect($indication['least_indicated'], $drawnNumbers)) : null,
+                'most_in_base' => count(array_intersect($indication['most_indicated'], $baseNumbers)),
+                'least_in_base' => count(array_intersect($indication['least_indicated'], $baseNumbers)),
+            ] : null,
+            'temperatures' => $temperatures,
+            'temperature_groups' => [
+                'hot' => array_keys($temperatures, 'hot', true),
+                'neutral' => array_keys($temperatures, 'neutral', true),
+                'cold' => array_keys($temperatures, 'cold', true),
+            ],
         ];
     }
 
@@ -153,8 +190,22 @@ new #[Layout('layouts.app', ['title' => 'Grupos-base apostados'])] class extends
             ->groupBy('closing_id');
 
         $transparency = app(ClosingTransparencyReportService::class);
+        $indicationService = app(NumberIndicationService::class);
+        $statisticsService = app(LotofacilStatisticsService::class);
 
-        $groups = $closings->getCollection()->map(function (Closing $closing) use ($results, $betsByClosing, $transparency): array {
+        $indications = [];
+        $temperatures = [];
+        foreach ($contestNumbers as $contestNumber) {
+            $indications[$contestNumber] = $indicationService->indicationFor($contestNumber);
+            $temperatures[$contestNumber] = $indications[$contestNumber] === null
+                ? []
+                : array_map(
+                    fn (array $info): string => $info['temperature'],
+                    $statisticsService->getNumberTemperatureClassification(20, $contestNumber)
+                );
+        }
+
+        $groups = $closings->getCollection()->map(function (Closing $closing) use ($results, $betsByClosing, $transparency, $indications, $temperatures): array {
             $contestNumber = $closing->contest_number ?? $closing->target_contest_number;
 
             return [
@@ -164,6 +215,8 @@ new #[Layout('layouts.app', ['title' => 'Grupos-base apostados'])] class extends
                     $closing,
                     $contestNumber ? $results->get($contestNumber) : null,
                     ($betsByClosing->get($closing->id) ?? collect())->pluck('numbers')->all(),
+                    $contestNumber ? ($indications[$contestNumber] ?? null) : null,
+                    $contestNumber ? ($temperatures[$contestNumber] ?? []) : [],
                 ),
             ];
         });
@@ -223,6 +276,8 @@ new #[Layout('layouts.app', ['title' => 'Grupos-base apostados'])] class extends
         <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-indigo-200 bg-indigo-50"></span> No grupo, não sorteada</span>
         <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded border-2 border-dashed border-blue-950 bg-blue-700"></span> Sorteada fora do grupo</span>
         <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-slate-200 bg-slate-50"></span> Fora do grupo, não sorteada</span>
+        <span class="inline-flex items-center gap-1.5"><span class="font-bold">▲</span> mais indicada · <span class="font-bold">▼</span> menos indicada</span>
+        <span class="inline-flex items-center gap-1.5"><span class="font-bold">Q / N / F</span> temperatura: quente, neutra, fria</span>
     </div>
 
     @forelse ($groups as $group)
@@ -279,17 +334,35 @@ new #[Layout('layouts.app', ['title' => 'Grupos-base apostados'])] class extends
                     </h3>
                     <div class="mt-2 grid max-w-xs grid-cols-5 gap-1.5">
                         @foreach ($summary['grid'] as $number => $state)
+                            @php
+                                $temperature = $summary['temperatures'][$number] ?? null;
+                                $indicationMark = match (true) {
+                                    in_array($number, $summary['indication']['most_indicated'] ?? [], true) => 'most',
+                                    in_array($number, $summary['indication']['least_indicated'] ?? [], true) => 'least',
+                                    default => null,
+                                };
+                            @endphp
                             <span
-                                title="{{ ['hit' => 'No grupo e sorteada', 'base' => 'No grupo, não sorteada', 'missed' => 'Sorteada fora do grupo', 'out' => 'Fora do grupo'][$state] }}"
+                                title="{{ ['hit' => 'No grupo e sorteada', 'base' => 'No grupo, não sorteada', 'missed' => 'Sorteada fora do grupo', 'out' => 'Fora do grupo'][$state] }}{{ $indicationMark ? ' · '.($indicationMark === 'most' ? 'mais indicada' : 'menos indicada') : '' }}{{ $temperature ? ' · '.['hot' => 'quente', 'neutral' => 'neutra', 'cold' => 'fria'][$temperature] : '' }}"
                                 data-state="{{ $state }}"
+                                data-temperature="{{ $temperature }}"
+                                data-indication="{{ $indicationMark }}"
                                 @class([
-                                    'flex h-10 items-center justify-center rounded-lg text-sm font-bold',
+                                    'relative flex h-12 flex-col items-center justify-center rounded-lg text-sm font-bold leading-tight',
                                     'bg-emerald-500 text-white' => $state === 'hit',
                                     'border border-indigo-200 bg-indigo-50 text-indigo-700' => $state === 'base',
                                     'border-2 border-dashed border-blue-950 bg-blue-700 text-white' => $state === 'missed',
                                     'border border-slate-200 bg-slate-50 text-slate-300' => $state === 'out',
                                 ])
-                            >{{ str_pad((string) $number, 2, '0', STR_PAD_LEFT) }}</span>
+                            >
+                                @if ($indicationMark)
+                                    <span class="absolute right-1 top-0.5 text-[9px]">{{ $indicationMark === 'most' ? '▲' : '▼' }}</span>
+                                @endif
+                                {{ str_pad((string) $number, 2, '0', STR_PAD_LEFT) }}
+                                @if ($temperature)
+                                    <span class="text-[10px] font-semibold opacity-80">{{ ['hot' => 'Q', 'neutral' => 'N', 'cold' => 'F'][$temperature] }}</span>
+                                @endif
+                            </span>
                         @endforeach
                     </div>
 
@@ -349,6 +422,63 @@ new #[Layout('layouts.app', ['title' => 'Grupos-base apostados'])] class extends
                             <dd class="mt-1 text-slate-500">Nenhum filtro ou parâmetro adicional.</dd>
                         @endforelse
                     </div>
+
+                    @if ($summary['indication'])
+                        @php $indication = $summary['indication']; @endphp
+                        <div>
+                            <dt class="text-xs font-bold uppercase tracking-wide text-slate-500">Indicações para o concurso #{{ $summary['contest_number'] }}</dt>
+                            <dd class="mt-1 text-xs text-slate-500">
+                                @if ($indication['recorded'])
+                                    Registrada antes do sorteio, com base no concurso #{{ $indication['based_on_contest_number'] }} ({{ $this->criterionLabel($indication['criterion']) }}).
+                                @else
+                                    Recalculada com os concursos até o #{{ $indication['based_on_contest_number'] }} ({{ $this->criterionLabel($indication['criterion']) }}); não havia indicação registrada antes do sorteio.
+                                @endif
+                            </dd>
+                            @foreach (['most' => 'Mais indicadas', 'least' => 'Menos indicadas'] as $key => $label)
+                                <dd class="mt-2">
+                                    <span class="font-medium text-slate-700">{{ $label }}:</span>
+                                    <span class="text-xs text-slate-500">
+                                        {{ $indication[$key.'_in_base'] }} no grupo
+                                        @if ($indication[$key.'_drawn'] !== null)
+                                            · {{ $indication[$key.'_drawn'] }} de {{ count($indication[$key.'_indicated']) }} sorteadas
+                                        @endif
+                                    </span>
+                                    <div class="mt-1 flex flex-wrap gap-1">
+                                        @foreach ($indication[$key.'_indicated'] as $n)
+                                            <span @class([
+                                        'rounded-md px-1.5 py-0.5 text-xs font-semibold',
+                                        'bg-slate-800 text-white' => in_array($n, $summary['result']['drawn_numbers'] ?? [], true),
+                                        'border border-slate-300 text-slate-600' => ! in_array($n, $summary['result']['drawn_numbers'] ?? [], true),
+                                    ])>{{ str_pad((string) $n, 2, '0', STR_PAD_LEFT) }}</span>
+                                        @endforeach
+                                    </div>
+                                </dd>
+                            @endforeach
+                        </div>
+
+                        <div>
+                            <dt class="text-xs font-bold uppercase tracking-wide text-slate-500">Temperatura das dezenas</dt>
+                            <dd class="mt-1 text-xs text-slate-500">Frequência nos 20 concursos até o #{{ $indication['based_on_contest_number'] }}. Descreve o passado; não muda a chance de sair.</dd>
+                            @foreach (['hot' => 'Quentes', 'neutral' => 'Neutras', 'cold' => 'Frias'] as $key => $label)
+                                <dd class="mt-2">
+                                    <span class="font-medium text-slate-700">{{ $label }}:</span>
+                                    <div class="mt-1 flex flex-wrap gap-1">
+                                        @foreach ($summary['temperature_groups'][$key] as $n)
+                                            <span @class([
+                                        'rounded-md px-1.5 py-0.5 text-xs font-semibold',
+                                        'bg-slate-800 text-white' => in_array($n, $summary['result']['drawn_numbers'] ?? [], true),
+                                        'border border-slate-300 text-slate-600' => ! in_array($n, $summary['result']['drawn_numbers'] ?? [], true),
+                                    ])>{{ str_pad((string) $n, 2, '0', STR_PAD_LEFT) }}</span>
+                                        @endforeach
+                                    </div>
+                                </dd>
+                            @endforeach
+                        </div>
+
+                        @if ($summary['result'])
+                            <p class="text-xs text-slate-500"><span class="rounded-md bg-slate-800 px-1.5 py-0.5 font-semibold text-white">00</span> sorteada no concurso · <span class="rounded-md border border-slate-300 px-1.5 py-0.5 font-semibold text-slate-600">00</span> não sorteada</p>
+                        @endif
+                    @endif
                 </dl>
             </div>
         </article>

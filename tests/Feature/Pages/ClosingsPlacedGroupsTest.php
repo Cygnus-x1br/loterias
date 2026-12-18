@@ -5,8 +5,11 @@ namespace Tests\Feature\Pages;
 use App\Models\Bet;
 use App\Models\Closing;
 use App\Models\HistoricalResult;
+use App\Models\NumberIndication;
 use App\Models\User;
+use App\Services\LotofacilStatisticsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Livewire\Volt\Volt;
 use Tests\TestCase;
 
@@ -126,6 +129,71 @@ class ClosingsPlacedGroupsTest extends TestCase
             ->assertDontSeeHtml('bg-rose-500');
     }
 
+    private function seedHistoryUntil(int $lastContest, int $quantity = 25): void
+    {
+        mt_srand(7);
+        foreach (range($lastContest - $quantity + 1, $lastContest) as $contest) {
+            $numbers = range(1, 25);
+            shuffle($numbers);
+            $numbers = array_slice($numbers, 0, 15);
+            sort($numbers);
+            $this->createContest($contest, $numbers);
+        }
+    }
+
+    public function test_shows_recorded_indications_and_temperatures_before_the_contest(): void
+    {
+        $this->seedHistoryUntil(3000);
+        $this->placedClosing();
+
+        $recorded = NumberIndication::where('target_contest_number', 3000)->first();
+        $drawn = HistoricalResult::where('contest_number', 3000)->first()->drawn_numbers;
+        $expectedTemperatures = array_map(
+            fn (array $info): string => $info['temperature'],
+            app(LotofacilStatisticsService::class)->getNumberTemperatureClassification(20, 3000)
+        );
+
+        $this->actingAs($this->user);
+
+        $component = Volt::test('pages.closings.placed-groups')
+            ->assertSee('Indicações para o concurso #3000')
+            ->assertSee('Registrada antes do sorteio, com base no concurso #2999')
+            ->assertSee('Mais indicadas')
+            ->assertSee('Menos indicadas')
+            ->assertSee('Temperatura das dezenas');
+
+        $summary = $component->viewData('groups')->first()['summary'];
+
+        $this->assertTrue($summary['indication']['recorded']);
+        $this->assertSame($recorded->most_indicated, $summary['indication']['most_indicated']);
+        $this->assertSame($recorded->least_indicated, $summary['indication']['least_indicated']);
+        $this->assertSame(count(array_intersect($recorded->most_indicated, $drawn)), $summary['indication']['most_drawn']);
+        $this->assertSame(count(array_intersect($recorded->least_indicated, range(1, 18))), $summary['indication']['least_in_base']);
+        $this->assertSame($expectedTemperatures, $summary['temperatures']);
+        $this->assertCount(8, $summary['temperature_groups']['hot']);
+        $this->assertCount(9, $summary['temperature_groups']['neutral']);
+        $this->assertCount(8, $summary['temperature_groups']['cold']);
+    }
+
+    public function test_recalculates_indications_when_none_was_recorded(): void
+    {
+        $this->seedHistoryUntil(3000);
+        NumberIndication::query()->delete();
+        Cache::flush();
+        $this->placedClosing();
+
+        $this->actingAs($this->user);
+
+        $summary = Volt::test('pages.closings.placed-groups')
+            ->assertSee('Recalculada com os concursos até o #2999')
+            ->viewData('groups')->first()['summary'];
+
+        $this->assertFalse($summary['indication']['recorded']);
+        $this->assertCount(10, $summary['indication']['most_indicated']);
+        $this->assertCount(5, $summary['indication']['least_indicated']);
+        $this->assertSame(0, NumberIndication::count());
+    }
+
     public function test_shows_generation_data_and_parameters(): void
     {
         $this->placedClosing([
@@ -151,6 +219,7 @@ class ClosingsPlacedGroupsTest extends TestCase
             ->assertSee('Resultado deste concurso ainda não cadastrado');
 
         $summary = $component->viewData('groups')->first()['summary'];
+        $this->assertNull($summary['indication']);
         $this->assertNull($summary['base_hits']);
         $this->assertNull($summary['best_hits']);
     }

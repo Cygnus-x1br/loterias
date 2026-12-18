@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Closing;
+use App\Models\HistoricalResult;
 use InvalidArgumentException;
 use Random\Engine\Mt19937;
 use Random\Randomizer;
@@ -340,6 +341,38 @@ class BaseNumbersSuggestionService
         }
 
         return $scores;
+    }
+
+    /**
+     * Pontuação heurística como estaria antes do concurso $contestNumber, usando só os
+     * concursos anteriores a ele (frequência dos últimos FREQUENCY_WINDOW, atraso e ciclo).
+     *
+     * @return array<int, float>
+     */
+    public function heuristicScoresBeforeContest(int $contestNumber): array
+    {
+        $frequencies = array_fill(1, 25, 0);
+
+        HistoricalResult::query()
+            ->where('contest_number', '<', $contestNumber)
+            ->orderByDesc('contest_number')
+            ->take(self::FREQUENCY_WINDOW)
+            ->pluck('drawn_numbers')
+            ->each(function ($numbers) use (&$frequencies): void {
+                $numbers = is_array($numbers) ? $numbers : (json_decode((string) $numbers, true) ?? []);
+
+                foreach ($numbers as $number) {
+                    if (isset($frequencies[(int) $number])) {
+                        $frequencies[(int) $number]++;
+                    }
+                }
+            });
+
+        return $this->heuristicScores(
+            $frequencies,
+            collect($this->statisticsService->getCurrentDelayAnalysis($contestNumber))->keyBy('number')->all(),
+            $this->statisticsService->getDecadesCycleAnalysis($contestNumber),
+        );
     }
 
     /**
