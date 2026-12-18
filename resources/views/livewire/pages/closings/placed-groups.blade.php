@@ -221,7 +221,7 @@ new #[Layout('layouts.app', ['title' => 'Grupos-base apostados'])] class extends
     <div class="flex flex-wrap items-center gap-4 text-xs text-slate-600">
         <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded bg-emerald-500"></span> No grupo e sorteada</span>
         <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-indigo-200 bg-indigo-50"></span> No grupo, não sorteada</span>
-        <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded bg-rose-500"></span> Sorteada fora do grupo</span>
+        <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded border-2 border-dashed border-blue-950 bg-blue-700"></span> Sorteada fora do grupo</span>
         <span class="inline-flex items-center gap-1.5"><span class="h-3 w-3 rounded border border-slate-200 bg-slate-50"></span> Fora do grupo, não sorteada</span>
     </div>
 
@@ -286,7 +286,7 @@ new #[Layout('layouts.app', ['title' => 'Grupos-base apostados'])] class extends
                                     'flex h-10 items-center justify-center rounded-lg text-sm font-bold',
                                     'bg-emerald-500 text-white' => $state === 'hit',
                                     'border border-indigo-200 bg-indigo-50 text-indigo-700' => $state === 'base',
-                                    'bg-rose-500 text-white' => $state === 'missed',
+                                    'border-2 border-dashed border-blue-950 bg-blue-700 text-white' => $state === 'missed',
                                     'border border-slate-200 bg-slate-50 text-slate-300' => $state === 'out',
                                 ])
                             >{{ str_pad((string) $number, 2, '0', STR_PAD_LEFT) }}</span>
@@ -297,7 +297,7 @@ new #[Layout('layouts.app', ['title' => 'Grupos-base apostados'])] class extends
                         <p class="mt-3 text-sm text-slate-600">
                             Sorteadas fora do grupo:
                             @if ($summary['drawn_not_in_base'])
-                                <span class="font-semibold text-rose-600">{{ collect($summary['drawn_not_in_base'])->map(fn ($n) => str_pad((string) $n, 2, '0', STR_PAD_LEFT))->implode(', ') }}</span>
+                                <span class="font-semibold text-blue-700">{{ collect($summary['drawn_not_in_base'])->map(fn ($n) => str_pad((string) $n, 2, '0', STR_PAD_LEFT))->implode(', ') }}</span>
                             @else
                                 <span class="font-semibold text-emerald-600">nenhuma</span>
                             @endif

@@ -114,6 +114,18 @@ class ClosingsPlacedGroupsTest extends TestCase
         $this->assertContains(['label' => 'Pares por aposta', 'value' => '6 a 9'], $summary['parameters']);
     }
 
+    public function test_drawn_numbers_outside_group_use_colorblind_safe_style(): void
+    {
+        $this->createContest(3000, [...range(1, 13), 20, 25]);
+        $this->placedClosing();
+
+        $this->actingAs($this->user);
+
+        Volt::test('pages.closings.placed-groups')
+            ->assertSeeHtml('border-dashed border-blue-950 bg-blue-700')
+            ->assertDontSeeHtml('bg-rose-500');
+    }
+
     public function test_shows_generation_data_and_parameters(): void
     {
         $this->placedClosing([
