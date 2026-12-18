@@ -114,7 +114,7 @@ class ClosingTransparencyReportService
      * @param  array<string, mixed>  $parameters
      * @return array<int, array{label: string, value: string}>
      */
-    private function describeParameters(array $parameters): array
+    public function describeParameters(array $parameters): array
     {
         $labels = [
             'even_odd_balance' => 'Pares por aposta',

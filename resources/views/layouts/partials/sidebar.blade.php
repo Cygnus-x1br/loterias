@@ -115,6 +115,17 @@
                     </a>
 
                     <a
+                        href="{{ route('closings.placed_groups') }}"
+                        @class([
+                            'sidebar-link text-xs pl-7',
+                            '!text-indigo-700 font-semibold' => request()->routeIs('closings.placed_groups'),
+                        ])
+                    >
+                        <span>↳</span>
+                        Grupos apostados
+                    </a>
+
+                    <a
                         href="{{ route('lotofacil.analysis') }}"
                         @class([
                             'sidebar-link',

@@ -47,6 +47,8 @@ Route::middleware('auth')
             ->name('compare');
         Volt::route('/auditoria-consolidada', 'pages.closings.consolidated-audit')
             ->name('consolidated_audit');
+        Volt::route('/grupos-apostados', 'pages.closings.placed-groups')
+            ->name('placed_groups');
         Volt::route('/', 'pages.closings.index')
             ->name('index');
         Volt::route('/novo', 'pages.closings.create')
